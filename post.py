@@ -83,6 +83,19 @@ def generate(now: datetime) -> str:
     raise RuntimeError(f"{MAX_CHARS}文字以内の投稿文を生成できませんでした")
 
 
+def behind_schedule(now: datetime, hours: list[int]) -> bool:
+    """GitHub が混んで実行時刻がずれる日でも本数を保つため、日中（8〜22時）で今日の本数が足りず、
+    前の投稿から3時間以上たっていれば、遅れた分として投稿する。"""
+    if not 8 <= now.hour <= 22:
+        return False
+    posts = [threads_api.parse_time(p["timestamp"]) for p in threads_api.my_posts(limit=5)]
+    today = [t for t in posts if t.astimezone(JST).date() == now.date()]
+    if len(today) >= len(hours) or (posts and now - max(posts) < timedelta(hours=3)):
+        return False
+    print(f"今日はまだ {len(today)} 本なので、遅れた分として投稿します")
+    return True
+
+
 def main() -> None:
     force = "--force" in sys.argv
     dry_run = os.environ.get("DRY_RUN") == "1" or "--dry-run" in sys.argv
@@ -90,7 +103,7 @@ def main() -> None:
     hours = json.loads((HERE / "schedule.json").read_text())["hours_jst"]
 
     slot = current_slot(now, hours)
-    if slot is None and not force:
+    if slot is None and not force and not behind_schedule(now, hours):
         print(f"{now:%H:%M} は投稿時間帯ではありません（予定: {hours}時）")
         return
 
